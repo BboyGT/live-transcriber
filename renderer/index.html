@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Transcriber</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Syne:wght@400;500;600;700&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #080808;
+      --surface: #101010;
+      --border: #1e1e1e;
+      --border2: #2a2a2a;
+      --green: #00e676;
+      --green-dim: rgba(0, 230, 118, 0.08);
+      --green-glow: rgba(0, 230, 118, 0.25);
+      --amber: #ffab00;
+      --amber-dim: rgba(255, 171, 0, 0.08);
+      --red: #ff4d4d;
+      --red-dim: rgba(255, 77, 77, 0.08);
+      --text: #ececec;
+      --text2: #888;
+      --text3: #444;
+      --mono: 'JetBrains Mono', monospace;
+      --display: 'Syne', sans-serif;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--display);
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #app {
+      display: grid;
+      grid-template-rows: auto auto 1fr auto auto;
+      height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 28px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green-glow);
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    .brand-dot.live {
+      opacity: 1;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 6px var(--green-glow); }
+      50% { box-shadow: 0 0 16px var(--green-glow); }
+    }
+
+    .brand-name {
+      font-family: var(--display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 3px 9px;
+      border-radius: 2px;
+      border: 1px solid var(--border2);
+      color: var(--text3);
+    }
+
+    .badge.active {
+      border-color: var(--green);
+      color: var(--green);
+      background: var(--green-dim);
+    }
+
+    #mac-notice,
+    #windows-notice {
+      display: none;
+      margin: 14px 28px 0;
+      background: var(--amber-dim);
+      border: 1px solid var(--amber);
+      border-radius: 3px;
+      padding: 11px 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.7;
+      color: var(--amber);
+    }
+
+    .waveform-section {
+      padding: 20px 28px 16px;
+    }
+
+    .section-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text3);
+      margin-bottom: 10px;
+    }
+
+    .canvas-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      height: 80px;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .transcript-section {
+      padding: 0 28px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .transcript-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    #transcript-box {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 14px 16px;
+      overflow-y: auto;
+      height: 160px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      scroll-behavior: smooth;
+    }
+
+    #transcript-box::-webkit-scrollbar { width: 4px; }
+    #transcript-box::-webkit-scrollbar-track { background: transparent; }
+    #transcript-box::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+    .transcript-line {
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--text2);
+      animation: fadein 0.2s ease;
+    }
+
+    .transcript-line.interim {
+      color: var(--text3);
+      font-style: italic;
+    }
+
+    .transcript-line.final {
+      color: var(--text);
+    }
+
+    @keyframes fadein {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .empty-state {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text3);
+      margin: auto;
+      text-align: center;
+      line-height: 1.8;
+    }
+
+    .meters-section {
+      padding: 14px 28px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .meter {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 10px 12px;
+    }
+
+    .meter .label {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text3);
+      margin-bottom: 4px;
+    }
+
+    .meter .val {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .meter .val sup {
+      font-size: 9px;
+      color: var(--text2);
+      margin-left: 2px;
+    }
+
+    .controls {
+      padding: 12px 28px 20px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    button,
+    select {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      border-radius: 2px;
+      border: 1px solid var(--border2);
+      outline: none;
+    }
+
+    button {
+      text-transform: uppercase;
+      padding: 9px 20px;
+      background: transparent;
+      color: var(--text2);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    select {
+      min-width: 240px;
+      padding: 9px 12px;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    select:disabled,
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    #btn-start {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    #btn-start:hover:not(:disabled) { background: var(--green-dim); }
+
+    #btn-stop { display: none; }
+    #btn-stop:hover { border-color: var(--red); color: var(--red); background: var(--red-dim); }
+    #btn-clear:hover,
+    #btn-copy:hover,
+    #btn-refresh:hover { border-color: var(--text2); color: var(--text); }
+
+    .spacer { flex: 1; }
+
+    #error-msg {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--red);
+      display: none;
+    }
+
+    @media (max-width: 760px) {
+      .topbar,
+      .waveform-section,
+      .transcript-section,
+      .meters-section,
+      .controls,
+      #mac-notice,
+      #windows-notice {
+        margin-left: 16px;
+        margin-right: 16px;
+        padding-left: 16px;
+        padding-right: 16px;
+      }
+
+      .meters-section {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .controls {
+        align-items: stretch;
+      }
+
+      select,
+      button {
+        width: 100%;
+      }
+
+      .spacer {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-dot" id="live-dot"></div>
+      <span class="brand-name">Live Transcriber</span>
+    </div>
+    <div class="topbar-right">
+      <span class="badge" id="status-badge">Idle</span>
+      <span class="badge" id="source-badge">No source</span>
+    </div>
+  </div>
+
+  <div id="mac-notice">
+    Route your audio into BlackHole, then make BlackHole the active input before starting capture.
+    Speech recognition follows your OS default input, so your waveform device and system input should match.
+  </div>
+
+  <div id="windows-notice">
+    For system-audio transcription, route playback into a virtual cable and make that cable your default input.
+    Example: output to "CABLE Input", default input to "CABLE Output", then choose "CABLE Output" below.
+  </div>
+
+  <div class="waveform-section">
+    <div class="section-label">Input waveform</div>
+    <div class="canvas-wrap">
+      <canvas id="waveform"></canvas>
+    </div>
+  </div>
+
+  <div class="transcript-section">
+    <div class="transcript-header">
+      <div class="section-label" style="margin-bottom:0">Transcript</div>
+    </div>
+    <div id="transcript-box">
+      <div class="empty-state" id="empty-state">
+        Start capture to begin transcribing.<br />
+        An always-on-top overlay will appear over your screen.
+      </div>
+    </div>
+  </div>
+
+  <div class="meters-section">
+    <div class="meter"><div class="label">Peak</div><div class="val" id="m-peak">&mdash;<sup>dB</sup></div></div>
+    <div class="meter"><div class="label">RMS</div><div class="val" id="m-rms">&mdash;<sup>dB</sup></div></div>
+    <div class="meter"><div class="label">Sample rate</div><div class="val" id="m-sr">&mdash;<sup>Hz</sup></div></div>
+    <div class="meter"><div class="label">Lines</div><div class="val" id="m-lines">0</div></div>
+  </div>
+
+  <div class="controls">
+    <select id="input-device" aria-label="Audio input device"></select>
+    <button id="btn-refresh">Refresh Inputs</button>
+    <button id="btn-start">Start Capture</button>
+    <button id="btn-stop">Stop</button>
+    <button id="btn-clear">Clear</button>
+    <div class="spacer"></div>
+    <button id="btn-copy">Copy Transcript</button>
+    <span id="error-msg"></span>
+  </div>
+</div>
+<script src="renderer.js"></script>
+</body>
+</html>
